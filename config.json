@@ -1,0 +1,13 @@
+{
+  "app_name": "METH",
+  "models": {
+    "general": "llama3.2:3b",
+    "coding": "qwen2.5-coder:3b"
+  },
+  "ollama": {
+    "keep_alive": 0
+  },
+  "memory": {
+    "max_messages": 6
+  }
+}

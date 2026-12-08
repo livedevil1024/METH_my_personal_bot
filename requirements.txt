@@ -1,0 +1,10 @@
+# Stage 1-3: Core & Terminal UI
+ollama
+rich
+pytest
+
+# Stage 6-8: Voice (install when implementing voice stages)
+# faster-whisper
+# sounddevice
+# numpy
+# openwakeword
