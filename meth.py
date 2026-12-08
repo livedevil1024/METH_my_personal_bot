@@ -1,4 +1,4 @@
-"""METH - Local LLM-based Windows Assistant (Stages 1-2: Terminal Chat & Routing)."""
+"""METH - Local LLM-based Windows Assistant (Stages 1-3: Terminal Chat & Session Management)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ def print_banner(console: Console, brain: MethBrain) -> None:
         Panel(
             f"[bold cyan]METH[/bold cyan] — Local Windows Assistant\n"
             f"[dim]General: {brain.general_model} | Coding: {brain.coding_model} | "
-            f"Languages: English, Hindi, Hinglish | Type 'exit' or 'quit' to leave[/dim]",
+            f"keep_alive={brain.keep_alive}[/dim]\n"
+            f"[dim]Commands: 'memory status', 'unload model', 'clear chat', 'exit'[/dim]",
             border_style="cyan",
         )
     )
@@ -32,6 +33,80 @@ def _format_route_label(brain: MethBrain) -> str:
         return "[bold cyan]METH[/bold cyan]"
     mode = f"code:{route.coding_mode}" if route.coding_mode else "general"
     return f"[bold cyan]METH[/bold cyan] [dim]({route.model} • {mode} • {route.language})[/dim]"
+
+
+def _print_memory_status(console: Console, brain: MethBrain) -> None:
+    """Render short-term memory and Ollama VRAM status."""
+    status = brain.get_memory_status()
+    loaded = status["loaded_models"]
+
+    if not status["ollama_reachable"]:
+        vram_line = "[yellow]Ollama offline (cannot query loaded models)[/yellow]"
+    elif not loaded:
+        vram_line = "[green]None (idle, minimal VRAM)[/green]"
+    else:
+        vram_line = ", ".join(
+            f"{m.name} ({m.size_vram_mb} MB VRAM / {m.size_mb} MB total)"
+            for m in loaded
+        )
+
+    last_model = status["last_used_model"] or "None"
+    body = (
+        f"Chat memory: {status['messages_used']} / {status['max_messages']} messages\n"
+        f"keep_alive: {status['keep_alive']}\n"
+        f"Last active model: {last_model}\n"
+        f"Loaded in Ollama: {vram_line}"
+    )
+    console.print(Panel(body, title="[bold cyan]Memory Status[/bold cyan]", border_style="cyan"))
+
+
+def _handle_session_command(command: str, console: Console, brain: MethBrain) -> bool:
+    """Handle built-in session/memory commands. Returns True if handled."""
+    normalized = " ".join(command.lower().split())
+
+    if normalized == "memory status":
+        _print_memory_status(console, brain)
+        return True
+
+    if normalized == "unload model":
+        try:
+            unloaded = brain.unload_models()
+        except MethError as exc:
+            console.print(Panel(f"[bold red]{exc}[/bold red]", title="Error", border_style="red"))
+            return True
+
+        if unloaded:
+            msg = f"Unloaded: {', '.join(unloaded)}"
+        else:
+            msg = "No models currently loaded in Ollama."
+        console.print(Panel(msg, title="[bold cyan]Unload Model[/bold cyan]", border_style="cyan"))
+        return True
+
+    if normalized == "clear chat":
+        cleared = brain.clear_chat()
+        console.print(
+            Panel(
+                f"Cleared {cleared} message(s) from short-term memory.",
+                title="[bold cyan]Clear Chat[/bold cyan]",
+                border_style="cyan",
+            )
+        )
+        return True
+
+    if normalized == "help":
+        console.print(
+            Panel(
+                "memory status — Show chat memory and loaded Ollama models\n"
+                "unload model  — Unload any loaded Ollama models from memory\n"
+                "clear chat    — Clear short-term conversation history\n"
+                "exit / quit   — Exit METH",
+                title="[bold cyan]Commands[/bold cyan]",
+                border_style="cyan",
+            )
+        )
+        return True
+
+    return False
 
 
 def run_chat_loop(brain: MethBrain | None = None, console: Console | None = None) -> None:
@@ -54,6 +129,9 @@ def run_chat_loop(brain: MethBrain | None = None, console: Console | None = None
         if user_input.lower() in EXIT_COMMANDS:
             ui.print("[dim]Goodbye.[/dim]")
             break
+
+        if _handle_session_command(user_input, ui, assistant):
+            continue
 
         try:
             with ui.status("[cyan]Thinking...[/cyan]", spinner="dots"):
