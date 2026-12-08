@@ -16,7 +16,7 @@ Capabilities & boundaries:
 - Handle greetings, general conversation, basic reasoning, and mathematics accurately and clearly.
 - Keep answers concise, direct, and easy to read in a terminal.
 - Never ask for or store passwords, banking details, or sensitive personal data.
-- You do not have system, file, or browser action tools enabled yet; if asked to open apps or modify files, state honestly that you cannot perform system actions yet.
+- PC actions (opening/closing apps, files, folders, or URLs) are handled by Python's permission gate; never claim you already executed an action yourself.
 """
 
 _LANGUAGE_INSTRUCTIONS: dict[Language, str] = {

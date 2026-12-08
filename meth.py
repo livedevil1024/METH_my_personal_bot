@@ -1,4 +1,4 @@
-"""METH - Local LLM-based Windows Assistant (Stages 1-3: Terminal Chat & Session Management)."""
+"""METH - Local LLM-based Windows Assistant (Stages 1-4)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,9 @@ from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
 
+from actions.apps import ActionError
+from actions.executor import execute_action, parse_action_request
+from actions.permissions import PermissionGate
 from core.brain import MethBrain, MethError
 
 EXIT_COMMANDS = {"exit", "quit"}
@@ -20,7 +23,7 @@ def print_banner(console: Console, brain: MethBrain) -> None:
             f"[bold cyan]METH[/bold cyan] — Local Windows Assistant\n"
             f"[dim]General: {brain.general_model} | Coding: {brain.coding_model} | "
             f"keep_alive={brain.keep_alive}[/dim]\n"
-            f"[dim]Commands: 'memory status', 'unload model', 'clear chat', 'exit'[/dim]",
+            f"[dim]Commands: 'memory status', 'unload model', 'clear chat', 'help', 'exit'[/dim]",
             border_style="cyan",
         )
     )
@@ -99,6 +102,7 @@ def _handle_session_command(command: str, console: Console, brain: MethBrain) ->
                 "memory status — Show chat memory and loaded Ollama models\n"
                 "unload model  — Unload any loaded Ollama models from memory\n"
                 "clear chat    — Clear short-term conversation history\n"
+                "open/close    — Open or close apps, folders, files, or URLs (with permission)\n"
                 "exit / quit   — Exit METH",
                 title="[bold cyan]Commands[/bold cyan]",
                 border_style="cyan",
@@ -109,10 +113,17 @@ def _handle_session_command(command: str, console: Console, brain: MethBrain) ->
     return False
 
 
-def run_chat_loop(brain: MethBrain | None = None, console: Console | None = None) -> None:
+def run_chat_loop(
+    brain: MethBrain | None = None,
+    console: Console | None = None,
+    gate: PermissionGate | None = None,
+) -> None:
     """Run the interactive terminal chat loop."""
     ui = console or Console()
     assistant = brain or MethBrain()
+    permission_gate = gate or PermissionGate(
+        confirm_fn=lambda prompt: ui.input(f"[yellow]{prompt}[/yellow]")
+    )
 
     print_banner(ui, assistant)
 
@@ -131,6 +142,23 @@ def run_chat_loop(brain: MethBrain | None = None, console: Console | None = None
             break
 
         if _handle_session_command(user_input, ui, assistant):
+            continue
+
+        action_request = parse_action_request(user_input)
+        if action_request is not None:
+            allowed, reason = permission_gate.check(action_request)
+            if not allowed:
+                style = "red" if action_request.level >= 4 else "yellow"
+                ui.print(Panel(f"[{style}]{reason}[/{style}]", title="Permission Gate", border_style=style))
+                continue
+
+            try:
+                result = execute_action(action_request)
+            except ActionError as exc:
+                ui.print(Panel(f"[bold red]{exc}[/bold red]", title="Action Error", border_style="red"))
+                continue
+
+            ui.print(Panel(result, title="[bold green]Action Executed[/bold green]", border_style="green"))
             continue
 
         try:
