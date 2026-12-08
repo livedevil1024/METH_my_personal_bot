@@ -1,4 +1,4 @@
-"""METH - Local LLM-based Windows Assistant (Stage 1: Terminal Chat Core)."""
+"""METH - Local LLM-based Windows Assistant (Stages 1-2: Terminal Chat & Routing)."""
 
 from __future__ import annotations
 
@@ -13,15 +13,25 @@ from core.brain import MethBrain, MethError
 EXIT_COMMANDS = {"exit", "quit"}
 
 
-def print_banner(console: Console, model: str) -> None:
+def print_banner(console: Console, brain: MethBrain) -> None:
     """Display the startup banner."""
     console.print(
         Panel(
             f"[bold cyan]METH[/bold cyan] — Local Windows Assistant\n"
-            f"[dim]Model: {model} | Languages: English, Hindi, Hinglish | Type 'exit' or 'quit' to leave[/dim]",
+            f"[dim]General: {brain.general_model} | Coding: {brain.coding_model} | "
+            f"Languages: English, Hindi, Hinglish | Type 'exit' or 'quit' to leave[/dim]",
             border_style="cyan",
         )
     )
+
+
+def _format_route_label(brain: MethBrain) -> str:
+    """Build a concise panel title showing the active model and route."""
+    route = brain.last_route
+    if route is None:
+        return "[bold cyan]METH[/bold cyan]"
+    mode = f"code:{route.coding_mode}" if route.coding_mode else "general"
+    return f"[bold cyan]METH[/bold cyan] [dim]({route.model} • {mode} • {route.language})[/dim]"
 
 
 def run_chat_loop(brain: MethBrain | None = None, console: Console | None = None) -> None:
@@ -29,7 +39,7 @@ def run_chat_loop(brain: MethBrain | None = None, console: Console | None = None
     ui = console or Console()
     assistant = brain or MethBrain()
 
-    print_banner(ui, assistant.model)
+    print_banner(ui, assistant)
 
     while True:
         try:
@@ -52,7 +62,13 @@ def run_chat_loop(brain: MethBrain | None = None, console: Console | None = None
             ui.print(Panel(f"[bold red]{exc}[/bold red]", title="Error", border_style="red"))
             continue
 
-        ui.print(Panel(Markdown(reply), title="[bold cyan]METH[/bold cyan]", border_style="cyan"))
+        ui.print(
+            Panel(
+                Markdown(reply),
+                title=_format_route_label(assistant),
+                border_style="cyan",
+            )
+        )
 
 
 def main() -> None:

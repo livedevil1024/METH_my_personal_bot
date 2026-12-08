@@ -9,7 +9,8 @@ from typing import Any, Callable
 import ollama
 
 from core.memory import ConversationMemory
-from core.prompts import GENERAL_SYSTEM_PROMPT
+from core.prompts import GENERAL_SYSTEM_PROMPT, build_system_prompt
+from core.router import RouteDecision, route_request
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "app_name": "METH",
@@ -45,11 +46,12 @@ def load_config(config_path: Path | None = None) -> dict[str, Any]:
 
 
 class MethBrain:
-    """Coordinates prompt construction, short-term memory, and Ollama calls."""
+    """Coordinates language/task routing, short-term memory, and Ollama calls."""
 
     def __init__(
         self,
         model: str | None = None,
+        coding_model: str | None = None,
         keep_alive: int | str | None = None,
         max_messages: int | None = None,
         system_prompt: str = GENERAL_SYSTEM_PROMPT,
@@ -61,7 +63,9 @@ class MethBrain:
         ollama_cfg = cfg.get("ollama", {})
         memory_cfg = cfg.get("memory", {})
 
-        self.model = model or models_cfg.get("general", "llama3.2:3b")
+        self.general_model = model or models_cfg.get("general", "llama3.2:3b")
+        self.coding_model = coding_model or models_cfg.get("coding", "qwen2.5-coder:3b")
+        self.model = self.general_model
         self.keep_alive = (
             ollama_cfg.get("keep_alive", 0) if keep_alive is None else keep_alive
         )
@@ -70,27 +74,39 @@ class MethBrain:
         )
         self.system_prompt = system_prompt
         self.memory = ConversationMemory(max_messages=resolved_max_messages)
+        self.last_route: RouteDecision | None = None
         self._chat_fn = chat_fn or ollama.chat
 
     def ask(self, user_input: str) -> str:
-        """Send user input to the local LLM and return its reply."""
+        """Route user input, query the selected local LLM, and return its reply."""
         cleaned = user_input.strip()
         if not cleaned:
             raise ValueError("Input cannot be empty.")
 
+        route = route_request(
+            cleaned,
+            general_model=self.general_model,
+            coding_model=self.coding_model,
+        )
+        prompt = build_system_prompt(
+            language=route.language,
+            task_type=route.task_type,
+            coding_mode=route.coding_mode,
+        )
+
         self.memory.add_user(cleaned)
-        messages = self.memory.build_prompt_messages(self.system_prompt)
+        messages = self.memory.build_prompt_messages(prompt)
 
         try:
             response = self._chat_fn(
-                model=self.model,
+                model=route.model,
                 messages=messages,
                 keep_alive=self.keep_alive,
             )
         except ollama.ResponseError as exc:
             self.memory.pop_last()
             raise MethError(
-                f"Ollama error for model '{self.model}': {exc.error}"
+                f"Ollama error for model '{route.model}': {exc.error}"
             ) from exc
         except (ConnectionError, OSError) as exc:
             self.memory.pop_last()
@@ -106,6 +122,8 @@ class MethBrain:
             self.memory.pop_last()
             raise MethError("Received an empty response from the model.")
 
+        self.model = route.model
+        self.last_route = route
         self.memory.add_assistant(reply)
         return reply
 
