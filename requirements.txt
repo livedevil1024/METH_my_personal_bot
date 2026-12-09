@@ -3,8 +3,10 @@ ollama
 rich
 pytest
 
-# Stage 6-8: Voice (install when implementing voice stages)
-# faster-whisper
-# sounddevice
-# numpy
+# Stage 6-7: Voice Output & Input
+faster-whisper
+sounddevice
+numpy
+
+# Stage 8: Wake word (install when implementing Stage 8)
 # openwakeword

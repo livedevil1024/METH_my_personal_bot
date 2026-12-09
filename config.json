@@ -18,5 +18,15 @@
       "english": "models/en_US-lessac-medium.onnx",
       "hindi": "models/hi_IN-pratham-medium.onnx"
     }
+  },
+  "stt": {
+    "model_size": "base",
+    "compute_type": "int8",
+    "device": "auto",
+    "sample_rate": 16000,
+    "silence_threshold": 0.005,
+    "silence_duration": 1.2,
+    "max_duration": 15.0,
+    "hotkey": "Ctrl+Shift+M"
   }
 }
