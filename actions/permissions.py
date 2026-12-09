@@ -20,15 +20,22 @@ class PermissionLevel(IntEnum):
 ACTION_LEVELS: dict[str, PermissionLevel] = {
     "chat": PermissionLevel.AUTO,
     "list_folder": PermissionLevel.READ,
+    "search_files": PermissionLevel.READ,
+    "list_large_files": PermissionLevel.READ,
     "open_app": PermissionLevel.OPEN,
     "open_file": PermissionLevel.OPEN,
     "open_folder": PermissionLevel.OPEN,
     "open_url": PermissionLevel.OPEN,
     "create_folder": PermissionLevel.OPEN,
+    "create_project": PermissionLevel.OPEN,
+    "backup_folder": PermissionLevel.OPEN,
     "close_app": PermissionLevel.MODIFY,
     "move_file": PermissionLevel.MODIFY,
     "rename_file": PermissionLevel.MODIFY,
     "delete_file": PermissionLevel.MODIFY,
+    "organize_folder": PermissionLevel.MODIFY,
+    "bulk_rename": PermissionLevel.MODIFY,
+    "clean_temp": PermissionLevel.MODIFY,
     "forbidden": PermissionLevel.FORBIDDEN,
 }
 

@@ -1,4 +1,4 @@
-"""Action parsing (natural language & JSON schema) and execution (Stage 4)."""
+"""Action parsing (natural language & JSON schema) and execution (Stages 4-5)."""
 
 from __future__ import annotations
 
@@ -9,13 +9,23 @@ import re
 from actions.apps import APP_REGISTRY, ActionError, close_app, open_app
 from actions.browser import SITE_SHORTCUTS, open_url
 from actions.files import (
+    backup_folder,
+    bulk_rename,
+    clean_temp_files,
     create_folder,
+    create_python_project,
     delete_file,
+    find_temp_files,
     list_folder,
+    list_large_files,
     move_file,
     open_path,
+    organize_folder,
+    plan_bulk_rename,
+    plan_organize_folder,
     rename_file,
     resolve_path,
+    search_files,
 )
 from actions.permissions import ACTION_LEVELS, ActionRequest, PermissionLevel
 
@@ -42,6 +52,22 @@ def _strip_quotes(text: str) -> str:
     return text.strip().strip('"').strip("'").rstrip(".,!?")
 
 
+def _clean_folder_phrase(text: str) -> str:
+    """Normalize phrases like 'my Downloads folder' -> 'Downloads'."""
+    cleaned = _strip_quotes(text)
+    cleaned = re.sub(r"^my\s+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+folder$", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
+
+
+def _format_size(num_bytes: int) -> str:
+    if num_bytes >= 1024 * 1024:
+        return f"{num_bytes / (1024 * 1024):.1f} MB"
+    if num_bytes >= 1024:
+        return f"{num_bytes / 1024:.1f} KB"
+    return f"{num_bytes} B"
+
+
 def _classify_open_target(target: str, project_root: Path | None = None) -> ActionRequest:
     """Build an ActionRequest for an `open ...` command."""
     cleaned = _strip_quotes(target)
@@ -57,7 +83,9 @@ def _classify_open_target(target: str, project_root: Path | None = None) -> Acti
         )
 
     if lowered in SITE_SHORTCUTS or lowered.startswith(("http://", "https://")) or (
-        "." in cleaned and " " not in cleaned and not Path(cleaned).suffix.lower() in {".txt", ".py", ".md", ".json", ".pdf", ".log"}
+        "." in cleaned
+        and " " not in cleaned
+        and Path(cleaned).suffix.lower() not in {".txt", ".py", ".md", ".json", ".pdf", ".log"}
     ):
         return ActionRequest(
             action="open_url",
@@ -66,7 +94,11 @@ def _classify_open_target(target: str, project_root: Path | None = None) -> Acti
             preview=f"METH wants to: Open URL '{cleaned}' in your browser.",
         )
 
-    if lowered in _KNOWN_FOLDER_NAMES or cleaned.endswith(("\\", "/")) or resolve_path(cleaned, project_root).is_dir():
+    if (
+        lowered in _KNOWN_FOLDER_NAMES
+        or cleaned.endswith(("\\", "/"))
+        or resolve_path(cleaned, project_root).is_dir()
+    ):
         return ActionRequest(
             action="open_folder",
             target=cleaned,
@@ -108,6 +140,61 @@ def parse_action_json(raw_json: str) -> ActionRequest | None:
     )
 
 
+def _build_organize_preview(folder: str, project_root: Path | None = None) -> str:
+    try:
+        plan = plan_organize_folder(folder, project_root=project_root)
+    except ActionError:
+        return f"METH wants to: Organize files in '{folder}' (backup will be created first)."
+
+    if not plan:
+        return f"METH wants to: Organize '{folder}' (no top-level files found)."
+
+    sample = ", ".join(f"{src.name} -> {dest.parent.name}/" for src, dest in plan[:5])
+    extra = f" (+{len(plan) - 5} more)" if len(plan) > 5 else ""
+    return (
+        f"METH wants to: Organize {len(plan)} file(s) in '{folder}' (backup created first).\n"
+        f"Preview: {sample}{extra}"
+    )
+
+
+def _build_bulk_rename_preview(
+    folder: str,
+    prefix: str,
+    project_root: Path | None = None,
+) -> str:
+    try:
+        plan = plan_bulk_rename(folder, prefix, project_root=project_root)
+    except ActionError:
+        return f"METH wants to: Bulk rename files in '{folder}' with prefix '{prefix}' (backup first)."
+
+    if not plan:
+        return f"METH wants to: Bulk rename files in '{folder}' (no files found)."
+
+    sample = ", ".join(f"{src.name} -> {dest.name}" for src, dest in plan[:5])
+    extra = f" (+{len(plan) - 5} more)" if len(plan) > 5 else ""
+    return (
+        f"METH wants to: Rename {len(plan)} file(s) in '{folder}' (backup created first).\n"
+        f"Preview: {sample}{extra}"
+    )
+
+
+def _build_clean_temp_preview(folder: str, project_root: Path | None = None) -> str:
+    try:
+        files = find_temp_files(folder, project_root=project_root)
+    except ActionError:
+        return f"METH wants to: Clean temporary files in '{folder}'."
+
+    if not files:
+        return f"METH wants to: Clean temporary files in '{folder}' (none found)."
+
+    names = ", ".join(f.name for f in files[:8])
+    extra = f" (+{len(files) - 8} more)" if len(files) > 8 else ""
+    return (
+        f"METH wants to: Permanently delete {len(files)} temporary file(s) in '{folder}'.\n"
+        f"Files: {names}{extra}"
+    )
+
+
 def parse_action_request(
     text: str,
     project_root: Path | None = None,
@@ -128,6 +215,113 @@ def parse_action_request(
             target=cleaned,
             level=PermissionLevel.FORBIDDEN,
             preview="System changes, unrestricted shell commands, passwords, and banking actions are not allowed.",
+        )
+
+    # Stage 5: Create Python project ("Create a Python project named Calculator on Desktop.")
+    project_match = re.match(
+        r"^create\s+(?:a\s+)?python\s+project\s+(?:named\s+)?(.+?)(?:\s+on\s+(.+))?[.!?]*$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if project_match:
+        proj_name = _strip_quotes(project_match.group(1))
+        location = _clean_folder_phrase(project_match.group(2)) if project_match.group(2) else "desktop"
+        return ActionRequest(
+            action="create_project",
+            target=proj_name,
+            destination=location,
+            level=ACTION_LEVELS["create_project"],
+            preview=f"METH wants to: Create Python project '{proj_name}' in '{location}'.",
+        )
+
+    # Stage 5: Organize folder ("Organize my Downloads folder.")
+    organize_match = re.match(r"^organize\s+(.+?)[.!?]*$", cleaned, re.IGNORECASE)
+    if organize_match:
+        folder = _clean_folder_phrase(organize_match.group(1))
+        return ActionRequest(
+            action="organize_folder",
+            target=folder,
+            level=ACTION_LEVELS["organize_folder"],
+            preview=_build_organize_preview(folder, project_root=project_root),
+        )
+
+    # Stage 5: Backup folder ("Backup my Documents folder to D:\Backup.")
+    backup_match = re.match(
+        r"^backup\s+(.+?)\s+to\s+(.+?)[.!?]*$", cleaned, re.IGNORECASE
+    )
+    if backup_match:
+        src = _clean_folder_phrase(backup_match.group(1))
+        dest = _strip_quotes(backup_match.group(2))
+        return ActionRequest(
+            action="backup_folder",
+            target=src,
+            destination=dest,
+            level=ACTION_LEVELS["backup_folder"],
+            preview=f"METH wants to: Backup '{src}' to '{dest}'.",
+        )
+
+    # Stage 5: Search files ("Find PDF files in Documents." / "Search for notes in Documents.")
+    search_match = re.match(
+        r"^(?:find|search(?:\s+for)?)\s+(.+?)(?:\s+files?)?\s+in\s+(.+?)[.!?]*$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if search_match:
+        query = _strip_quotes(search_match.group(1))
+        folder = _clean_folder_phrase(search_match.group(2))
+        return ActionRequest(
+            action="search_files",
+            target=folder,
+            destination=query,
+            level=ACTION_LEVELS["search_files"],
+            preview=f"METH wants to: Search for '{query}' in '{folder}'.",
+        )
+
+    # Stage 5: Largest files ("Show the largest files in Downloads.")
+    large_match = re.match(
+        r"^(?:show|list)\s+(?:the\s+)?larg(?:e|est)\s+files\s+in\s+(.+?)[.!?]*$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if large_match:
+        folder = _clean_folder_phrase(large_match.group(1))
+        return ActionRequest(
+            action="list_large_files",
+            target=folder,
+            level=ACTION_LEVELS["list_large_files"],
+            preview=f"METH wants to: List the largest files in '{folder}'.",
+        )
+
+    # Stage 5: Bulk rename ("Bulk rename files in <folder> with prefix <prefix>")
+    bulk_rename_match = re.match(
+        r"^bulk\s+rename\s+(?:files\s+in\s+)?(.+?)\s+(?:with\s+prefix|prefix|to)\s+(.+?)[.!?]*$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if bulk_rename_match:
+        folder = _clean_folder_phrase(bulk_rename_match.group(1))
+        prefix = _strip_quotes(bulk_rename_match.group(2))
+        return ActionRequest(
+            action="bulk_rename",
+            target=folder,
+            destination=prefix,
+            level=ACTION_LEVELS["bulk_rename"],
+            preview=_build_bulk_rename_preview(folder, prefix, project_root=project_root),
+        )
+
+    # Stage 5: Clean temp files ("Clean temp files in <folder>")
+    clean_match = re.match(
+        r"^clean\s+(?:temp|temporary)\s+files\s+in\s+(.+?)[.!?]*$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if clean_match:
+        folder = _clean_folder_phrase(clean_match.group(1))
+        return ActionRequest(
+            action="clean_temp",
+            target=folder,
+            level=ACTION_LEVELS["clean_temp"],
+            preview=_build_clean_temp_preview(folder, project_root=project_root),
         )
 
     # Hinglish open/close: "<target> kholo" / "<target> band karo"
@@ -259,5 +453,35 @@ def execute_action(
         return move_file(request.target, request.destination, project_root=project_root)
     if action == "delete_file":
         return delete_file(request.target, project_root=project_root)
+    if action == "create_project":
+        return create_python_project(
+            request.target,
+            parent_dir=request.destination or "desktop",
+            project_root=project_root,
+        )
+    if action == "organize_folder":
+        return organize_folder(request.target, project_root=project_root)
+    if action == "backup_folder":
+        if not request.destination:
+            raise ActionError("Backup requires a destination folder.")
+        return backup_folder(request.target, request.destination, project_root=project_root)
+    if action == "search_files":
+        if not request.destination:
+            raise ActionError("Search requires a query.")
+        matches = search_files(request.destination, request.target, project_root=project_root)
+        if not matches:
+            return f"No files matching '{request.destination}' found in '{request.target}'."
+        return "\n".join(str(m) for m in matches)
+    if action == "list_large_files":
+        largest = list_large_files(request.target, project_root=project_root)
+        if not largest:
+            return f"No files found in '{request.target}'."
+        return "\n".join(f"{path.name} ({_format_size(size)})" for path, size in largest)
+    if action == "bulk_rename":
+        if not request.destination:
+            raise ActionError("Bulk rename requires a prefix.")
+        return bulk_rename(request.target, request.destination, project_root=project_root)
+    if action == "clean_temp":
+        return clean_temp_files(request.target, project_root=project_root)
 
     raise ActionError(f"Action '{action}' is not executable.")
