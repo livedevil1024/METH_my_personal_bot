@@ -9,5 +9,14 @@
   },
   "memory": {
     "max_messages": 6
+  },
+  "voice": {
+    "enabled": false,
+    "language": "english",
+    "piper_executable": "piper",
+    "piper_models": {
+      "english": "models/en_US-lessac-medium.onnx",
+      "hindi": "models/hi_IN-pratham-medium.onnx"
+    }
   }
 }

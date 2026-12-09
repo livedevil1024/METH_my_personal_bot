@@ -13,7 +13,8 @@ from actions.apps import ActionError
 from actions.executor import execute_action, parse_action_request
 from actions.files import resolve_path
 from actions.permissions import PermissionGate
-from core.brain import MethBrain, MethError
+from core.brain import MethBrain, MethError, load_config
+from voice.tts import VoiceError, VoiceSpeaker
 
 EXIT_COMMANDS = {"exit", "quit"}
 
@@ -25,7 +26,7 @@ def print_banner(console: Console, brain: MethBrain) -> None:
             f"[bold cyan]METH[/bold cyan] — Local Windows Assistant\n"
             f"[dim]General: {brain.general_model} | Coding: {brain.coding_model} | "
             f"keep_alive={brain.keep_alive}[/dim]\n"
-            f"[dim]Commands: 'memory status', 'unload model', 'clear chat', 'help', 'exit'[/dim]",
+            f"[dim]Commands: 'memory status', 'unload model', 'clear chat', 'voice on/off', 'help', 'exit'[/dim]",
             border_style="cyan",
         )
     )
@@ -65,9 +66,48 @@ def _print_memory_status(console: Console, brain: MethBrain) -> None:
     console.print(Panel(body, title="[bold cyan]Memory Status[/bold cyan]", border_style="cyan"))
 
 
-def _handle_session_command(command: str, console: Console, brain: MethBrain) -> bool:
-    """Handle built-in session/memory commands. Returns True if handled."""
+def _speak_safe(console: Console, speaker: VoiceSpeaker, text: str) -> None:
+    """Speak text aloud without crashing the terminal loop on audio errors."""
+    try:
+        speaker.speak(text)
+    except VoiceError as exc:
+        console.print(Panel(f"[yellow]{exc}[/yellow]", title="Voice Warning", border_style="yellow"))
+
+
+def _handle_session_command(
+    command: str,
+    console: Console,
+    brain: MethBrain,
+    speaker: VoiceSpeaker | None = None,
+    last_reply: str | None = None,
+) -> bool:
+    """Handle built-in session, memory, and voice commands. Returns True if handled."""
     normalized = " ".join(command.lower().split())
+
+    if speaker is not None:
+        if normalized == "voice on":
+            console.print(Panel(speaker.set_enabled(True), title="[bold cyan]Voice Output[/bold cyan]", border_style="cyan"))
+            return True
+
+        if normalized == "voice off":
+            console.print(Panel(speaker.set_enabled(False), title="[bold cyan]Voice Output[/bold cyan]", border_style="cyan"))
+            return True
+
+        if normalized == "speak this":
+            if not last_reply:
+                console.print(Panel("Nothing to speak yet.", title="[bold cyan]Voice Output[/bold cyan]", border_style="cyan"))
+            else:
+                _speak_safe(console, speaker, last_reply)
+            return True
+
+        if normalized in {"change voice to hindi", "change voice to english", "voice hindi", "voice english"}:
+            lang = "hindi" if normalized.endswith("hindi") else "english"
+            try:
+                msg = speaker.set_language(lang)
+                console.print(Panel(msg, title="[bold cyan]Voice Output[/bold cyan]", border_style="cyan"))
+            except VoiceError as exc:
+                console.print(Panel(f"[bold red]{exc}[/bold red]", title="Voice Error", border_style="red"))
+            return True
 
     if normalized == "memory status":
         _print_memory_status(console, brain)
@@ -104,6 +144,9 @@ def _handle_session_command(command: str, console: Console, brain: MethBrain) ->
                 "memory status — Show chat memory and loaded Ollama models\n"
                 "unload model  — Unload any loaded Ollama models from memory\n"
                 "clear chat    — Clear short-term conversation history\n"
+                "voice on/off  — Toggle spoken replies\n"
+                "speak this    — Speak the latest reply aloud\n"
+                "change voice to Hindi/English — Switch TTS voice language\n"
                 "open/close    — Open or close apps, folders, files, or URLs (with permission)\n"
                 "exit / quit   — Exit METH",
                 title="[bold cyan]Commands[/bold cyan]",
@@ -119,16 +162,19 @@ def run_chat_loop(
     brain: MethBrain | None = None,
     console: Console | None = None,
     gate: PermissionGate | None = None,
+    speaker: VoiceSpeaker | None = None,
 ) -> None:
     """Run the interactive terminal chat loop."""
     ui = console or Console()
     assistant = brain or MethBrain()
+    voice_speaker = speaker or VoiceSpeaker.from_config(load_config())
     permission_gate = gate or PermissionGate(
         confirm_fn=lambda prompt: ui.input(f"[yellow]{prompt}[/yellow]")
     )
 
     print_banner(ui, assistant)
     active_folder: Path | None = None
+    last_reply: str | None = None
 
     while True:
         try:
@@ -144,7 +190,7 @@ def run_chat_loop(
             ui.print("[dim]Goodbye.[/dim]")
             break
 
-        if _handle_session_command(user_input, ui, assistant):
+        if _handle_session_command(user_input, ui, assistant, speaker=voice_speaker, last_reply=last_reply):
             continue
 
         action_request = parse_action_request(user_input)
@@ -176,6 +222,9 @@ def run_chat_loop(
                     active_folder = resolved
 
             ui.print(Panel(result, title="[bold green]Action Executed[/bold green]", border_style="green"))
+            last_reply = result
+            if voice_speaker.enabled:
+                _speak_safe(ui, voice_speaker, result)
             continue
 
         try:
@@ -185,6 +234,7 @@ def run_chat_loop(
             ui.print(Panel(f"[bold red]{exc}[/bold red]", title="Error", border_style="red"))
             continue
 
+        last_reply = reply
         ui.print(
             Panel(
                 Markdown(reply),
@@ -192,6 +242,8 @@ def run_chat_loop(
                 border_style="cyan",
             )
         )
+        if voice_speaker.enabled:
+            _speak_safe(ui, voice_speaker, reply)
 
 
 def main() -> None:
