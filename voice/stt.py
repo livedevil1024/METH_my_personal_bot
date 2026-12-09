@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 import ctypes
 import math
 import time
@@ -91,6 +92,7 @@ def record_until_silence(
     silence_chunks_needed = max(1, int(silence_duration / chunk_duration))
 
     chunks: list[Any] = []
+    pre_roll: deque[Any] = deque(maxlen=3)
     speech_started = False
     silent_chunks = 0
 
@@ -107,6 +109,9 @@ def record_until_silence(
                 rms = compute_rms(chunk)
 
                 if rms >= silence_threshold:
+                    if not speech_started:
+                        chunks.extend(pre_roll)
+                        pre_roll.clear()
                     speech_started = True
                     silent_chunks = 0
                     chunks.append(chunk.copy())
@@ -115,6 +120,8 @@ def record_until_silence(
                     silent_chunks += 1
                     if silent_chunks >= silence_chunks_needed:
                         break
+                else:
+                    pre_roll.append(chunk.copy())
     except Exception as exc:
         raise VoiceInputError(f"Microphone error: {exc}") from exc
 
@@ -213,11 +220,11 @@ class VoiceTranscriber:
         msg = str(exc).lower()
         return any(token in msg for token in ("cublas", "cudnn", "cuda"))
 
-    def transcribe_audio(self, audio: Any) -> str:
+    def transcribe_audio(self, audio: Any, vad_filter: bool = True) -> str:
         """Transcribe an audio array into text."""
         model = self._get_model()
         try:
-            segments, _info = model.transcribe(audio, vad_filter=True)
+            segments, _info = model.transcribe(audio, vad_filter=vad_filter)
             text = " ".join(
                 str(getattr(seg, "text", "")).strip() for seg in segments
             ).strip()
@@ -226,7 +233,7 @@ class VoiceTranscriber:
                 self.device = "cpu"
                 self._model = self._load_model_for_device("cpu")
                 try:
-                    segments, _info = self._model.transcribe(audio, vad_filter=True)
+                    segments, _info = self._model.transcribe(audio, vad_filter=vad_filter)
                     text = " ".join(
                         str(getattr(seg, "text", "")).strip() for seg in segments
                     ).strip()

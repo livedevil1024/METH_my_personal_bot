@@ -28,5 +28,17 @@
     "silence_duration": 1.2,
     "max_duration": 15.0,
     "hotkey": "Ctrl+Shift+M"
+  },
+  "wakeword": {
+    "enabled": false,
+    "phrase": "Hey METH",
+    "model_path": "models/hey_meth.onnx",
+    "threshold": 0.5,
+    "sample_rate": 16000,
+    "chunk_samples": 1280
+  },
+  "ui": {
+    "permission_popup": false,
+    "tray_icon": false
   }
 }

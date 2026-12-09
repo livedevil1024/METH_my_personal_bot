@@ -8,5 +8,5 @@ faster-whisper
 sounddevice
 numpy
 
-# Stage 8: Wake word (install when implementing Stage 8)
-# openwakeword
+# Stage 8: Wake word
+openwakeword

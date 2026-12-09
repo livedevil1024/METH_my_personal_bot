@@ -87,3 +87,19 @@ class PermissionGate:
         """Prompt the user for explicit yes/no confirmation."""
         answer = self._confirm_fn(f"{preview}\nAllow? (yes/no): ").strip().lower()
         return answer in {"y", "yes"}
+
+
+def popup_confirm(prompt: str) -> str:
+    """Show a Windows Yes/No popup dialog, falling back to terminal input if unavailable."""
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        approved = messagebox.askyesno("METH Permission Gate", prompt)
+        root.destroy()
+        return "yes" if approved else "no"
+    except Exception:
+        return input(prompt)

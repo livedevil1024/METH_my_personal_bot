@@ -56,6 +56,14 @@ def load_config(config_path: Path | None = None) -> dict[str, Any]:
     return dict(DEFAULT_CONFIG)
 
 
+def save_config(config: dict[str, Any], config_path: Path | None = None) -> Path:
+    """Persist configuration dictionary to config.json."""
+    path = config_path or Path(__file__).resolve().parent.parent / "config.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
 def _default_stop_model(model_name: str) -> None:
     """Unload a model from Ollama using `ollama stop`."""
     result = subprocess.run(
