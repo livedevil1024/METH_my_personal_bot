@@ -96,7 +96,10 @@ def list_folder(target: str, project_root: Path | None = None) -> list[str]:
 def create_folder(target: str, project_root: Path | None = None) -> str:
     """Create a folder (including missing parent directories)."""
     path = resolve_path(target, project_root=project_root)
-    path.mkdir(parents=True, exist_ok=True)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ActionError(f"Could not create folder '{path}': {exc}") from exc
     return f"Created folder: {path}"
 
 

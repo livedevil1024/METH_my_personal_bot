@@ -37,9 +37,13 @@ from meth import run_chat_loop
         ("close notepad", "close_app", "notepad"),
         ("notepad band karo", "close_app", "notepad"),
         ("list files in downloads", "list_folder", "downloads"),
+        ("List the files in C:\\METH_TEST", "list_folder", "C:\\METH_TEST"),
+        ("Show the files of C:\\METH_TEST", "list_folder", "C:\\METH_TEST"),
         ("create folder test_dir", "create_folder", "test_dir"),
+        ("Create a folder named Demo inside C:\\METH_TEST", "create_folder", "Demo"),
         ("rename a.txt to b.txt", "rename_file", "a.txt"),
         ("move a.txt to archive", "move_file", "a.txt"),
+        ("Move report.txt into C:\\METH_TEST\\Demo", "move_file", "report.txt"),
         ("delete old.txt", "delete_file", "old.txt"),
     ],
 )
@@ -89,6 +93,13 @@ def test_browser_url_resolution_and_safety() -> None:
 
 
 def test_file_operations_on_temp_directory(tmp_path: Path) -> None:
+    req = parse_action_request(f"Create a folder named Demo inside {tmp_path}")
+    assert req is not None
+    assert req.target == "Demo"
+    assert req.destination == str(tmp_path)
+    execute_action(req, project_root=tmp_path)
+    assert (tmp_path / "Demo").is_dir()
+
     create_folder("work", project_root=tmp_path)
     work_dir = tmp_path / "work"
     assert work_dir.is_dir()
@@ -113,6 +124,22 @@ def test_file_operations_on_temp_directory(tmp_path: Path) -> None:
 
     delete_file("dest/renamed.txt", project_root=tmp_path)
     assert not (dest_dir / "renamed.txt").exists()
+
+
+def test_move_relative_file_with_active_folder_context(tmp_path: Path) -> None:
+    meth_test = tmp_path / "METH_TEST"
+    demo = meth_test / "Demo"
+    demo.mkdir(parents=True)
+    report = meth_test / "report.txt"
+    report.write_text("data", encoding="utf-8")
+
+    req = parse_action_request(f"Move report.txt into {demo}")
+    assert req is not None
+    assert req.action == "move_file"
+    msg = execute_action(req, project_root=tmp_path, active_folder=meth_test)
+    assert "Moved report.txt" in msg
+    assert not report.exists()
+    assert (demo / "report.txt").is_file()
 
 
 def test_chat_loop_cancels_action_on_no_and_executes_on_yes(

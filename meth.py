@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import sys
 
 from rich.console import Console
@@ -10,6 +11,7 @@ from rich.panel import Panel
 
 from actions.apps import ActionError
 from actions.executor import execute_action, parse_action_request
+from actions.files import resolve_path
 from actions.permissions import PermissionGate
 from core.brain import MethBrain, MethError
 
@@ -126,6 +128,7 @@ def run_chat_loop(
     )
 
     print_banner(ui, assistant)
+    active_folder: Path | None = None
 
     while True:
         try:
@@ -153,10 +156,24 @@ def run_chat_loop(
                 continue
 
             try:
-                result = execute_action(action_request)
-            except ActionError as exc:
+                if active_folder is not None:
+                    result = execute_action(action_request, active_folder=active_folder)
+                else:
+                    result = execute_action(action_request)
+            except (ActionError, OSError) as exc:
                 ui.print(Panel(f"[bold red]{exc}[/bold red]", title="Action Error", border_style="red"))
                 continue
+
+            if action_request.action in {
+                "list_folder",
+                "open_folder",
+                "organize_folder",
+                "search_files",
+                "list_large_files",
+            }:
+                resolved = resolve_path(action_request.target)
+                if resolved.is_dir():
+                    active_folder = resolved
 
             ui.print(Panel(result, title="[bold green]Action Executed[/bold green]", border_style="green"))
             continue

@@ -217,9 +217,9 @@ def parse_action_request(
             preview="System changes, unrestricted shell commands, passwords, and banking actions are not allowed.",
         )
 
-    # Stage 5: Create Python project ("Create a Python project named Calculator on Desktop.")
+    # Stage 5: Create Python project ("Create a Python project named Calculator on/in/inside Desktop.")
     project_match = re.match(
-        r"^create\s+(?:a\s+)?python\s+project\s+(?:named\s+)?(.+?)(?:\s+on\s+(.+))?[.!?]*$",
+        r"^create\s+(?:a\s+)?python\s+project\s+(?:named\s+)?(.+?)(?:\s+(?:on|in|inside|under)\s+(.+))?[.!?]*$",
         cleaned,
         re.IGNORECASE,
     )
@@ -355,12 +355,17 @@ def parse_action_request(
             preview=f"METH wants to: Close application '{target}'.",
         )
 
-    # List files: "list files in <folder>" or "list folder <folder>"
+    # List files: "list [the/all] files in/of <folder>", "show [the/all] files in/of <folder>", or "list [folder] <folder>"
     list_match = re.match(
-        r"^list\s+(?:files\s+in\s+|folder\s+)?(.+)$", cleaned, re.IGNORECASE
+        r"^(?:list|show)\s+(?:(?:all|the)\s+)?files\s+(?:in|of|from)\s+(.+)$"
+        r"|^(?:list|show)\s+(?:the\s+)?folder\s+(.+)$"
+        r"|^list\s+(.+)$",
+        cleaned,
+        re.IGNORECASE,
     )
     if list_match:
-        target = _strip_quotes(list_match.group(1))
+        raw_target = next(group for group in list_match.groups() if group is not None)
+        target = _clean_folder_phrase(raw_target)
         return ActionRequest(
             action="list_folder",
             target=target,
@@ -368,21 +373,32 @@ def parse_action_request(
             preview=f"METH wants to: List files in '{target}'.",
         )
 
-    # Create folder: "create folder <name>" / "create a folder named <name>"
+    # Create folder: "create [a] folder [named] <name> [inside/in/on/under <parent>]"
     mkdir_match = re.match(
-        r"^create\s+(?:a\s+)?folder\s+(?:named\s+)?(.+)$", cleaned, re.IGNORECASE
+        r"^create\s+(?:a\s+)?folder\s+(?:named\s+)?(.+?)(?:\s+(?:inside|in|on|under)\s+(.+))?[.!?]*$",
+        cleaned,
+        re.IGNORECASE,
     )
     if mkdir_match:
         target = _strip_quotes(mkdir_match.group(1))
+        parent = _clean_folder_phrase(mkdir_match.group(2)) if mkdir_match.group(2) else None
+        preview = (
+            f"METH wants to: Create folder '{target}' inside '{parent}'."
+            if parent
+            else f"METH wants to: Create folder '{target}'."
+        )
         return ActionRequest(
             action="create_folder",
             target=target,
+            destination=parent,
             level=ACTION_LEVELS["create_folder"],
-            preview=f"METH wants to: Create folder '{target}'.",
+            preview=preview,
         )
 
-    # Rename file: "rename <src> to <new_name>"
-    rename_match = re.match(r"^rename\s+(.+?)\s+to\s+(.+)$", cleaned, re.IGNORECASE)
+    # Rename file: "rename <src> to/as <new_name>"
+    rename_match = re.match(
+        r"^rename\s+(.+?)\s+(?:to|as)\s+(.+?)[.!?]*$", cleaned, re.IGNORECASE
+    )
     if rename_match:
         src = _strip_quotes(rename_match.group(1))
         dest = _strip_quotes(rename_match.group(2))
@@ -394,8 +410,12 @@ def parse_action_request(
             preview=f"METH wants to: Rename '{src}' to '{dest}'.",
         )
 
-    # Move file: "move <src> to <dest>"
-    move_match = re.match(r"^move\s+(.+?)\s+to\s+(.+)$", cleaned, re.IGNORECASE)
+    # Move file: "move <src> to/into/inside/in <dest>"
+    move_match = re.match(
+        r"^move\s+(.+?)\s+(?:into|to|inside|in)\s+(.+?)[.!?]*$",
+        cleaned,
+        re.IGNORECASE,
+    )
     if move_match:
         src = _strip_quotes(move_match.group(1))
         dest = _strip_quotes(move_match.group(2))
@@ -421,9 +441,39 @@ def parse_action_request(
     return None
 
 
+def _resolve_relative_source(
+    source: str,
+    project_root: Path | None = None,
+    active_folder: Path | None = None,
+    destination: str | None = None,
+) -> str:
+    """Resolve a relative source path against project_root, active_folder, or destination parent."""
+    src_path = Path(source).expanduser()
+    if src_path.is_absolute():
+        return source
+
+    if active_folder is not None:
+        candidate = active_folder / src_path
+        if candidate.exists():
+            return str(candidate)
+
+    proj_candidate = resolve_path(source, project_root=project_root)
+    if proj_candidate.exists():
+        return str(proj_candidate)
+
+    if destination is not None:
+        dest_parent = resolve_path(destination, project_root=project_root).parent
+        dest_candidate = dest_parent / src_path.name
+        if dest_candidate.exists():
+            return str(dest_candidate)
+
+    return source
+
+
 def execute_action(
     request: ActionRequest,
     project_root: Path | None = None,
+    active_folder: Path | None = None,
 ) -> str:
     """Execute an approved ActionRequest using Python modules."""
     action = request.action
@@ -434,7 +484,12 @@ def execute_action(
         return close_app(request.target)
     if action == "open_url":
         return open_url(request.target)
-    if action in {"open_file", "open_folder"}:
+    if action == "open_file":
+        src = _resolve_relative_source(
+            request.target, project_root=project_root, active_folder=active_folder
+        )
+        return open_path(src, project_root=project_root)
+    if action == "open_folder":
         return open_path(request.target, project_root=project_root)
     if action == "list_folder":
         entries = list_folder(request.target, project_root=project_root)
@@ -442,17 +497,32 @@ def execute_action(
             return f"Folder '{request.target}' is empty."
         return "\n".join(entries)
     if action == "create_folder":
+        if request.destination:
+            parent_path = resolve_path(request.destination, project_root=project_root)
+            return create_folder(str(parent_path / request.target), project_root=project_root)
         return create_folder(request.target, project_root=project_root)
     if action == "rename_file":
         if not request.destination:
             raise ActionError("Rename requires a new name.")
-        return rename_file(request.target, request.destination, project_root=project_root)
+        src = _resolve_relative_source(
+            request.target, project_root=project_root, active_folder=active_folder
+        )
+        return rename_file(src, request.destination, project_root=project_root)
     if action == "move_file":
         if not request.destination:
             raise ActionError("Move requires a destination.")
-        return move_file(request.target, request.destination, project_root=project_root)
+        src = _resolve_relative_source(
+            request.target,
+            project_root=project_root,
+            active_folder=active_folder,
+            destination=request.destination,
+        )
+        return move_file(src, request.destination, project_root=project_root)
     if action == "delete_file":
-        return delete_file(request.target, project_root=project_root)
+        src = _resolve_relative_source(
+            request.target, project_root=project_root, active_folder=active_folder
+        )
+        return delete_file(src, project_root=project_root)
     if action == "create_project":
         return create_python_project(
             request.target,
