@@ -16,7 +16,6 @@ from ui.desktop.hotkey import GlobalHotkeyService, to_pynput_hotkey
 
 
 def _get_qapp() -> QApplication:
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     app = QApplication.instance()
     if app is None:
         app = QApplication([])

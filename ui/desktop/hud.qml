@@ -150,6 +150,11 @@ Item {
                     onClicked: hudActions.toggleVoice()
                 }
 
+                Button {
+                    text: "Window"
+                    onClicked: hudActions.openMainWindow()
+                }
+
                 Item { Layout.fillWidth: true }
             }
         }

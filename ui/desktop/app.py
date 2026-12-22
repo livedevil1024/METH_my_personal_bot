@@ -10,7 +10,7 @@ from typing import Any
 from PySide6.QtCore import Property, QObject, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtQuick import QQuickView
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from core.brain import load_config
 from core.engine import MethEngine
@@ -29,6 +29,8 @@ from core.events import (
     VoiceToggleCommand,
 )
 from ui.desktop.hotkey import GlobalHotkeyService
+from ui.desktop.main_window import MethMainWindow
+from ui.desktop.permission_card import PermissionCardDialog
 from voice.stt import VoiceInputError
 
 
@@ -154,6 +156,10 @@ class HudActions(QObject):
     def hideHud(self) -> None:
         self._controller.hide_hud()
 
+    @Slot()
+    def openMainWindow(self) -> None:
+        self._controller.show_main_window()
+
 
 class DesktopController:
     """Connects MethEngine, GlobalHotkeyService, QML HUD, and QSystemTrayIcon."""
@@ -185,6 +191,7 @@ class DesktopController:
         self._bridge.hotkey_triggered.connect(self.start_listening)
 
         self.view: QQuickView | None = None
+        self.main_window: MethMainWindow | None = None
         self.tray: QSystemTrayIcon | None = None
         self.hotkey_service = GlobalHotkeyService(
             hotkey=self.engine.transcriber.hotkey,
@@ -229,6 +236,18 @@ class DesktopController:
         if self.view is not None:
             self.view.hide()
 
+    def show_main_window(self) -> MethMainWindow:
+        """Open the full desktop window (Chat, Action Logs, Settings)."""
+        if self.main_window is None:
+            self.main_window = MethMainWindow(
+                engine=self.engine,
+                on_listen=self.start_listening,
+            )
+        self.main_window.show()
+        self.main_window.raise_()
+        self.main_window.activateWindow()
+        return self.main_window
+
     def build_tray(self, app: QApplication) -> QSystemTrayIcon:
         """Create the system tray icon and context menu."""
         tray = QSystemTrayIcon(create_arc_reactor_icon(), app)
@@ -244,6 +263,10 @@ class DesktopController:
             lambda: self.hide_hud() if (self.view and self.view.isVisible()) else self.show_hud()
         )
         menu.addAction(toggle_hud_action)
+
+        open_window_action = QAction("Open Full Window", menu)
+        open_window_action.triggered.connect(self.show_main_window)
+        menu.addAction(open_window_action)
 
         voice_action = QAction("Toggle Voice Output", menu)
         voice_action.triggered.connect(self.toggle_voice)
@@ -337,17 +360,17 @@ class DesktopController:
         elif isinstance(event, PermissionRequestEvent):
             self._handle_permission_prompt(event)
 
+        if self.main_window is not None:
+            self.main_window.handle_engine_event(event)
+
     def _handle_permission_prompt(self, event: PermissionRequestEvent) -> None:
-        """Show a focus-capable permission dialog with exact core preview."""
-        box = QMessageBox()
-        box.setWindowTitle("METH Permission Request")
-        box.setText(event.preview)
-        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        box.setDefaultButton(QMessageBox.StandardButton.No)
-        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-        answer = box.exec()
-        allowed = answer == QMessageBox.StandardButton.Yes
-        self.engine.submit_command(PermissionResponseCommand(event.request_id, allowed))
+        """Show focus-capable PermissionCardDialog with exact core preview."""
+        dialog = PermissionCardDialog(
+            event=event,
+            voice_listen_fn=self.engine.transcriber.listen_and_transcribe,
+        )
+        dialog.exec()
+        self.engine.submit_command(PermissionResponseCommand(event.request_id, dialog.approved))
 
     def start(self, app: QApplication) -> None:
         """Start engine, tray, HUD, global hotkey, and optional wake loop."""
