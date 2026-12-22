@@ -10,3 +10,7 @@ numpy
 
 # Stage 8: Wake word
 openwakeword
+
+# Stage C: Desktop HUD & Global Hotkey
+PySide6
+pynput

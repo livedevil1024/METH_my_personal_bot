@@ -109,13 +109,9 @@ def main() -> None:
 
     args = parse_cli_args()
     if args.ui:
-        Console().print(
-            Panel(
-                "Desktop UI (PySide6 + QML) is scheduled for Stage C. Starting CLI mode for now.",
-                title="[yellow]Desktop UI[/yellow]",
-                border_style="yellow",
-            )
-        )
+        from ui.desktop.app import run_desktop_app
+
+        sys.exit(run_desktop_app(wake_mode=args.wake))
 
     mode = "wake" if args.wake else ("voice" if args.voice else "text")
     run_chat_loop(mode=mode, popup=True if args.popup else None, tray=args.tray)
