@@ -39,3 +39,7 @@
 {"timestamp": "2026-12-22T09:09:12+00:00", "action": "open_url", "target": "youtube", "level": 2, "status": "executed", "detail": "Executed youtube"}
 {"timestamp": "2026-12-22T09:09:13+00:00", "action": "open_app", "target": "notepad", "level": 2, "status": "executed", "detail": "Opening Notepad."}
 {"timestamp": "2026-12-22T09:09:13+00:00", "action": "open_app", "target": "notepad", "level": 2, "status": "executed", "detail": "Opening Notepad."}
+{"timestamp": "2026-12-22T09:12:52+00:00", "action": "open_app", "target": "notepad", "level": 2, "status": "cancelled", "detail": "Action cancelled."}
+{"timestamp": "2026-12-22T09:12:52+00:00", "action": "open_url", "target": "youtube", "level": 2, "status": "executed", "detail": "Executed youtube"}
+{"timestamp": "2026-12-22T09:12:53+00:00", "action": "open_app", "target": "notepad", "level": 2, "status": "executed", "detail": "Opening Notepad."}
+{"timestamp": "2026-12-22T09:12:53+00:00", "action": "open_app", "target": "notepad", "level": 2, "status": "executed", "detail": "Opening Notepad."}

@@ -16,7 +16,7 @@ from actions.apps import ActionError
 from actions.executor import execute_action, parse_action_request
 from actions.files import resolve_path
 from actions.permissions import ActionRequest, PermissionGate, PermissionLevel
-from core.brain import MethBrain, MethError, load_config
+from core.brain import MethBrain, MethError, load_config, save_config
 from core.events import (
     ActionResultEvent,
     EngineCommand,
@@ -250,6 +250,17 @@ class MethEngine:
                     for e in entries
                 ]
                 self.emit(InfoEvent("Recent Action Logs", "\n".join(lines)))
+            return True
+        if normalized in {"mode ui", "mode cli"}:
+            target_mode = normalized.split()[1]
+            self.config["interface"] = target_mode
+            save_config(self.config)
+            self.emit(
+                InfoEvent(
+                    "Interface Mode",
+                    f"Default interface set to '{target_mode}'. Takes effect on next start.",
+                )
+            )
             return True
         if normalized == "settings":
             ui_cfg = self.config.get("ui", {})

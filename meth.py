@@ -12,8 +12,9 @@ from rich.panel import Panel
 
 from actions.executor import execute_action
 from actions.permissions import PermissionGate
-from core.brain import MethBrain
+from core.brain import MethBrain, load_config
 from core.logger import ActionLogger
+from core.setup_wizard import run_setup_wizard
 from ui.cli.app import print_banner, run_cli_loop
 from voice.stt import VoiceTranscriber
 from voice.tts import VoiceSpeaker
@@ -90,6 +91,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     interface_group = parser.add_mutually_exclusive_group()
     interface_group.add_argument("--cli", action="store_true", help="Run in terminal mode")
     interface_group.add_argument("--ui", action="store_true", help="Run in desktop HUD/UI mode")
+    interface_group.add_argument("--setup", action="store_true", help="Run first-time setup wizard")
 
     voice_group = parser.add_mutually_exclusive_group()
     voice_group.add_argument("--voice", action="store_true", help="Start in push-to-talk voice mode")
@@ -100,6 +102,17 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def resolve_interface(args: argparse.Namespace, config: dict[str, Any] | None = None) -> str:
+    """Determine whether to launch 'ui' or 'cli' from CLI flags or saved config."""
+    if args.ui:
+        return "ui"
+    if args.cli:
+        return "cli"
+    cfg = config if config is not None else load_config()
+    saved = str(cfg.get("interface", "cli")).lower()
+    return "ui" if saved == "ui" else "cli"
+
+
 def main() -> None:
     """Entry point for METH."""
     if hasattr(sys.stdout, "reconfigure"):
@@ -108,7 +121,11 @@ def main() -> None:
         sys.stdin.reconfigure(encoding="utf-8")
 
     args = parse_cli_args()
-    if args.ui:
+    if args.setup:
+        run_setup_wizard()
+        return
+
+    if resolve_interface(args) == "ui":
         from ui.desktop.app import run_desktop_app
 
         sys.exit(run_desktop_app(wake_mode=args.wake))
