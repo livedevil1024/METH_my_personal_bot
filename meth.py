@@ -394,7 +394,7 @@ def _run_ptt_mode(
     )
     try:
         while True:
-            wait_for_hotkey()
+            wait_for_hotkey(hotkey=voice_transcriber.hotkey)
             ui.print("[bold magenta][VOICE][/bold magenta] Listening for command...")
             transcript = _capture_voice_command(ui, voice_transcriber)
             if not transcript:

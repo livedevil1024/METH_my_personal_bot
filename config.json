@@ -27,7 +27,7 @@
     "silence_threshold": 0.005,
     "silence_duration": 1.2,
     "max_duration": 15.0,
-    "hotkey": "Ctrl+Shift+M"
+    "hotkey": "Ctrl+Alt+M"
   },
   "wakeword": {
     "enabled": false,

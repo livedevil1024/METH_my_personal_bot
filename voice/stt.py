@@ -28,6 +28,22 @@ def compute_rms(samples: Any) -> float:
     return math.sqrt(sum(x * x for x in flat) / len(flat))
 
 
+def is_ctrl_alt_m_pressed() -> bool:
+    """Return True if Ctrl+Alt+M is currently pressed on Windows."""
+    try:
+        user32 = ctypes.windll.user32
+        vk_control = 0x11
+        vk_menu = 0x12  # Alt
+        vk_m = 0x4D
+        return bool(
+            (user32.GetAsyncKeyState(vk_control) & 0x8000)
+            and (user32.GetAsyncKeyState(vk_menu) & 0x8000)
+            and (user32.GetAsyncKeyState(vk_m) & 0x8000)
+        )
+    except Exception:
+        return False
+
+
 def is_ctrl_shift_m_pressed() -> bool:
     """Return True if Ctrl+Shift+M is currently pressed on Windows."""
     try:
@@ -48,9 +64,15 @@ def wait_for_hotkey(
     check_fn: Callable[[], bool] | None = None,
     poll_interval: float = 0.05,
     timeout: float | None = None,
+    hotkey: str = "Ctrl+Alt+M",
 ) -> bool:
     """Block until the push-to-talk hotkey is pressed (or timeout expires)."""
-    checker = check_fn or is_ctrl_shift_m_pressed
+    if check_fn is not None:
+        checker = check_fn
+    elif hotkey.lower() == "ctrl+shift+m":
+        checker = is_ctrl_shift_m_pressed
+    else:
+        checker = is_ctrl_alt_m_pressed
     start = time.monotonic()
     while True:
         if checker():
@@ -142,7 +164,7 @@ class VoiceTranscriber:
         silence_threshold: float = 0.005,
         silence_duration: float = 1.2,
         max_duration: float = 15.0,
-        hotkey: str = "Ctrl+Shift+M",
+        hotkey: str = "Ctrl+Alt+M",
         model_loader: Callable[..., Any] | None = None,
         record_fn: Callable[[], Any] | None = None,
     ) -> None:
@@ -170,7 +192,7 @@ class VoiceTranscriber:
             silence_threshold=float(stt_cfg.get("silence_threshold", 0.005)),
             silence_duration=float(stt_cfg.get("silence_duration", 1.2)),
             max_duration=float(stt_cfg.get("max_duration", 15.0)),
-            hotkey=str(stt_cfg.get("hotkey", "Ctrl+Shift+M")),
+            hotkey=str(stt_cfg.get("hotkey", "Ctrl+Alt+M")),
         )
 
     def _load_model_for_device(self, device: str) -> Any:
